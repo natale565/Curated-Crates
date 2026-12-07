@@ -1,21 +1,17 @@
-import { createContext, useContext, useReducer } from "react";
-import { reducer } from './reducers';
+import { createContext, useContext, useReducer } from 'react';
+import PropTypes from 'prop-types';
+import { reducer, initialState } from './reducers';
 
-const StoreContext = createContext();
-const { Provider } = StoreContext;
+const StoreContext = createContext(null);
 
-const StoreProvider = ({ value = [], ...props }) => {
-    const [state, dispatch] = useReducer(reducer, {
-        subscriptionBoxes: [],
-        cart: [],
-        cartOpen: false,
-    });
+export function StoreProvider({ children }) {
+  const store = useReducer(reducer, initialState);
+  return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
+}
 
-    return <Provider value={[state, dispatch]} {...props} />;
-};
+StoreProvider.propTypes = { children: PropTypes.node };
 
-const useStoreContext  = () => {
-    return useContext(StoreContext);
-};
-
-export { StoreProvider, useStoreContext };
+// eslint-disable-next-line react-refresh/only-export-components
+export function useStoreContext() {
+  return useContext(StoreContext);
+}

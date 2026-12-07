@@ -1,85 +1,41 @@
 import { gql } from '@apollo/client';
 
-export const QUERY_USER = gql`
-    query user{
-        user {
-            _id
-            email
-            name
-            orders {
-                _id
-                orderStatus
-                createdAt
-                subscriptionBoxes {
-                    _id
-                    name
-                    description
-                    price
-                    shippingFrequency
-                    image
-                    items
-                }
-            }
-        }
-    }
+const BOX_FIELDS = gql`
+  fragment BoxFields on SubscriptionBox {
+    _id
+    name
+    description
+    price
+    shippingFrequency
+    image
+    items
+  }
 `;
 
+export const QUERY_USER = gql`
+  ${BOX_FIELDS}
+  query user {
+    user {
+      _id
+      email
+      name
+      orders {
+        _id
+        orderStatus
+        createdAt
+        subscriptionBoxes {
+          ...BoxFields
+        }
+      }
+    }
+  }
+`;
 
 export const GET_SUBSCRIPTION_BOXES = gql`
-query getSubscriptionBoxes {
+  ${BOX_FIELDS}
+  query getSubscriptionBoxes {
     getSubscriptionBoxes {
-        _id
-        name
-        description
-        price
-        shippingFrequency
-        image
-        items
+      ...BoxFields
     }
-}
+  }
 `;
-
-export const GET_SUBSCRIPTION_BOX = gql`
-query getSubscriptionBox($_id: ID!) {
-    getSubscriptionBox(_id: $_id) {
-        _id
-        name
-        description
-        price
-        shippingFrequency
-        image
-        items
-    }
-}
-`;
-
-export const GET_USER_ORDERS = gql`
-query getUserOrders($userId: ID) {
-    getUserOrders(userId: $userId) {
-        _id
-        boxes {
-            _id
-            name
-        }
-        status
-        createdAt
-    }
-}
-`;
-
-export const QUER_REVIEWS = gql`
-query reviews($boxId: ID!) {
-    reviews(boxId: $boxId) {
-        _id
-        user {
-            _id
-            email
-        }
-        rating
-        content
-        createdAt
-    }
-}
-`;
-
-

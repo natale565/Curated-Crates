@@ -3,7 +3,6 @@ const typeDefs = `
         _id: ID
         name: String
         email: String
-        password: String
         orders: [Order]
     }
     
@@ -38,6 +37,7 @@ const typeDefs = `
 
     type Checkout {
         session: ID
+        url: String
     }
 
     type Auth {
@@ -71,7 +71,7 @@ const typeDefs = `
         updateSubscriptionBox(id: ID!, name: String, description: String, price: Float, shippingFrequency: String, items: [String]): SubscriptionBox
         deleteSubscriptionBox(id: ID!): Boolean
         addOrder(subscriptionBoxes: [ID]!): Order
-        updateOrderStatus(id: ID, status: String): Order
+        updateOrderStatus(id: ID!, status: String!): Order
         addReview(boxId: ID, rating: Int, content: String): Review
         checkout(subscriptionBoxes: [SubscriptionBoxInput]): Checkout
 

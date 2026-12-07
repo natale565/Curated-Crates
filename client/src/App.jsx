@@ -1,66 +1,40 @@
-import { useState, useEffect } from 'react';
-import { Outlet } from 'react-router-dom';
-import { ApolloClient, InMemoryCache, ApolloProvider, createHttpLink } from '@apollo/client';
-import { setContext } from '@apollo/client/link/context';
+import { useEffect } from 'react';
+import { Outlet, ScrollRestoration } from 'react-router-dom';
+import { ApolloProvider } from '@apollo/client';
+import { Box } from '@mui/material';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
-import { StoreProvider } from './utils/GlobalState';
-import Auth from './utils/auth';
-import { Box } from '@mui/material';
+import CartDrawer from './components/CartDrawer';
+import client from './utils/apollo';
+import { StoreProvider, useStoreContext } from './utils/GlobalState';
+import { ADD_MULTIPLE_TO_CART } from './utils/actions';
+import { idbPromise } from './utils/helpers';
 
-const httpLink = createHttpLink({
-  uri: '/graphql',
-});
-
-const authLink = setContext((_, { headers }) => {
-  const token = localStorage.getItem('id_token');
-  return {
-    headers: {
-      ...headers,
-      authorization: token ? `Bearer ${token}` : '',
-    },
-  };
-});
-
-const client = new ApolloClient({
-  link: authLink.concat(httpLink),
-  cache: new InMemoryCache(),
-});
+/** Restores the saved cart from IndexedDB once on load, so the badge count is right immediately. */
+function CartHydrator() {
+  const [, dispatch] = useStoreContext();
+  useEffect(() => {
+    idbPromise('cart', 'get')
+      .then((items) => dispatch({ type: ADD_MULTIPLE_TO_CART, subscriptionBoxes: items }))
+      .catch(() => {});
+  }, [dispatch]);
+  return null;
+}
 
 function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-
-  useEffect(() => {
-    const token = Auth.getToken();
-    if (token) {
-      setIsAuthenticated(true);
-    }
-  }, []);
-
-  const handleLogout = () => {
-    Auth.logout();
-    setIsAuthenticated(false);
-  };
-
   return (
     <ApolloProvider client={client}>
       <StoreProvider>
-        <Box
-          sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            minHeight: '100vh', 
-          }}
-        >
-          <Navbar 
-            isAuthenticated={isAuthenticated}
-            onLogout={handleLogout}
-          />
-          <Box sx={{ flexGrow: 1, paddingBottom: '8vh' }}>
+        <CartHydrator />
+        <ScrollRestoration />
+        <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
+          <Navbar />
+          <Box component="main" sx={{ flexGrow: 1 }}>
             <Outlet />
           </Box>
           <Footer />
         </Box>
+        <CartDrawer />
       </StoreProvider>
     </ApolloProvider>
   );

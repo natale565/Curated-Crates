@@ -1,97 +1,58 @@
-import { useEffect } from "react";
-import ProductItem from "./ProductItem";
-import { useStoreContext } from "../utils/GlobalState";
-import { useQuery } from "@apollo/client";
-import { GET_SUBSCRIPTION_BOXES } from "../utils/queries";
-import { UPDATE_PRODUCTS } from "../utils/actions";
-import { idbPromise } from "../utils/helpers";
-import Box from "@mui/material/Box";
-import Typography from "@mui/material/Typography";
+import { useEffect } from 'react';
+import { useQuery } from '@apollo/client';
+import { Alert, Box, Grid2 as Grid, Skeleton } from '@mui/material';
+import ProductCard from './ProductCard';
+import { useStoreContext } from '../utils/GlobalState';
+import { GET_SUBSCRIPTION_BOXES } from '../utils/queries';
+import { UPDATE_PRODUCTS } from '../utils/actions';
+import { idbPromise } from '../utils/helpers';
+
+const gridSize = { xs: 12, sm: 6, md: 4 };
 
 function ProductList() {
-  const [state, dispatch] = useStoreContext();
+  const [{ subscriptionBoxes }, dispatch] = useStoreContext();
   const { loading, data } = useQuery(GET_SUBSCRIPTION_BOXES);
-  const { subscriptionBoxes } = state;
 
   useEffect(() => {
     if (data) {
-      dispatch({
-        type: UPDATE_PRODUCTS,
-        subscriptionBoxes: data.getSubscriptionBoxes,
-      });
-      data.getSubscriptionBoxes.forEach((subscriptionBox) => {
-        idbPromise("SubscriptionBox", "put", subscriptionBox);
-      });
+      dispatch({ type: UPDATE_PRODUCTS, subscriptionBoxes: data.getSubscriptionBoxes });
+      data.getSubscriptionBoxes.forEach((box) => idbPromise('SubscriptionBox', 'put', box));
     } else if (!loading) {
-      idbPromise("SubscriptionBox", "get").then((subscriptionBoxes) => {
-        dispatch({
-          type: UPDATE_PRODUCTS,
-          subscriptionBoxes: subscriptionBoxes,
-        });
-      });
+      // Offline or API error: fall back to the last list we cached.
+      idbPromise('SubscriptionBox', 'get').then((cached) =>
+        dispatch({ type: UPDATE_PRODUCTS, subscriptionBoxes: cached })
+      );
     }
   }, [data, loading, dispatch]);
 
-  return (
-    <div style={{ maxWidth: "1200px", margin: "auto", textAlign: "center" }}>
-      <Typography
-        variant="h2"
-        component="h2"
-        gutterBottom
-        sx={{
-          fontFamily: 'Quicksand',
-          position: "relative",
-          padding: "50px",
-          display: "inline-block",
-          background:
-            "linear-gradient(90deg, #ffffff, #FFBC00, #ff8800, #FFBC00, #ffffff)",
-          backgroundSize: "300% 100%", // Makes the background three times as wide
-          backgroundClip: "text",
-          WebkitBackgroundClip: "text",
-          color: "transparent",
-          animation: "glimmer-horizontal 6s linear infinite",
-        }}
-      >
-        Our Subscription Boxes
-      </Typography>
-      <style>
-        {`
-                    @keyframes glimmer-horizontal {
-                        0% {
-                            background-position: -200%;
-                        }
-                        100% {
-                            background-position: 200%;
-                        }
-                    }
-                `}
-      </style>
+  if (loading && !subscriptionBoxes.length) {
+    return (
+      <Grid container spacing={3}>
+        {Array.from({ length: 6 }, (_, i) => (
+          <Grid key={i} size={gridSize}>
+            <Skeleton variant="rounded" height={460} />
+          </Grid>
+        ))}
+      </Grid>
+    );
+  }
 
-      <Box
-        sx={{
-          display: "flex",
-          flexWrap: "wrap",
-          paddingBottom: "60px",
-          gap: "20px",
-          justifyContent: "center",
-        }}
-      >
-        {subscriptionBoxes && subscriptionBoxes.length > 0
-          ? subscriptionBoxes.map((subscriptionBox) => (
-              <ProductItem
-                key={subscriptionBox._id}
-                _id={subscriptionBox._id}
-                name={subscriptionBox.name}
-                image={subscriptionBox.image}
-                description={subscriptionBox.description}
-                items={subscriptionBox.items}
-                price={subscriptionBox.price}
-                shippingFrequency={subscriptionBox.shippingFrequency}
-              />
-            ))
-          : !loading && <p>No boxes available</p>}
+  if (!subscriptionBoxes.length) {
+    return (
+      <Box sx={{ maxWidth: 480, mx: 'auto' }}>
+        <Alert severity="info">No boxes are available right now. Check back soon!</Alert>
       </Box>
-    </div>
+    );
+  }
+
+  return (
+    <Grid container spacing={3}>
+      {subscriptionBoxes.map((box) => (
+        <Grid key={box._id} size={gridSize}>
+          <ProductCard box={box} />
+        </Grid>
+      ))}
+    </Grid>
   );
 }
 

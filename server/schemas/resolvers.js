@@ -1,145 +1,126 @@
+const Stripe = require('stripe');
 const { User, SubscriptionBox, Order, Review } = require('../models');
 const { signToken, AuthenticationError } = require('../utils/auth');
-const stripe = require('stripe')('sk_test_51QG7vwCeKQc4PDCDipKVL3UkOT9CCFdBC2XLgUXLsk6Dj08BWYumopgmowenZU7889jpTwlLAb2PUf3Y3bSiSg7300cMkmHrYu');
 
+let stripeClient = null;
+function getStripe() {
+  if (!process.env.STRIPE_SECRET_KEY) {
+    throw new Error('Checkout is unavailable: STRIPE_SECRET_KEY is not configured.');
+  }
+  stripeClient ??= new Stripe(process.env.STRIPE_SECRET_KEY);
+  return stripeClient;
+}
+
+function requireUser(context) {
+  if (!context.user) throw AuthenticationError;
+  return context.user;
+}
+
+const populateOrderBoxes = { path: 'orders.subscriptionBoxes', model: 'SubscriptionBox' };
 
 const resolvers = {
-    Query: {
-        user: async (parent, args, context) => {
-            if (context.user) {
-              const user = await User.findById(context.user._id)
-                .populate({
-                  path: 'orders',
-                  populate: {
-                    path: 'subscriptionBoxes',
-                    model: 'SubscriptionBox',
-                  },
-                });
-                return user;
-            }
-            throw new AuthenticationError('Authentication required');
-          },
-          
-        
-        getSubscriptionBox: async (parent, { _id }) => await SubscriptionBox.findById(_id),
-        getSubscriptionBoxes: async (parent) => await SubscriptionBox.find(),
-        order: async (parent, { _id }, context) => {
-            if (context.user) {
-                const user = await User.findById(context.user._id).populate
-                ({
-                    path: 'orders.subscriptionBoxes',
-                    model: 'SubscriptionBox'
-                });
-
-                const order = user.orders.id(_id);
-                return order;
-            }
-
-            throw AuthenticationError
-        },
-        reviews: async (parent, { boxId }) => await Review.find({ box: boxId }).populate('user'),
+  Query: {
+    user: async (parent, args, context) => {
+      const { _id } = requireUser(context);
+      return User.findById(_id).populate(populateOrderBoxes);
     },
-    Mutation: {
-        register: async (parent, { name, email, password }) => {
-            const existingUser = await User.findOne({ email });
-            if (existingUser) {
-                throw new AuthenticationError('User already exists');
-            }
-            const user = await User.create({ name, email, password });
-            const token = signToken(user);
-            return { token, user: { _id: user._id, name: user.name, email: user.email } };
-        },
-        login: async (parent, { email, password }) => {
-            const user = await User.findOne({ email });
-            if (!user) {
-                throw new AuthenticationError('User not found');
-            }
 
-            const correctPw = await user.isCorrectPassword(password);
-            if (!correctPw) {
-                throw new AuthenticationError('Incorrect password');
-            }
+    getSubscriptionBoxes: async () => SubscriptionBox.find(),
 
-            const token = signToken(user);
+    getSubscriptionBox: async (parent, { _id }) => SubscriptionBox.findById(_id),
 
-            return { token, user };
-        },
-        addSubscriptionBox: async (parent, { name, description, price, shippingFrequency, items }) => {
-            const newBox = await SubscriptionBox.create({ name, description, price, shippingFrequency, items });
-            return await newBox.save();
-        },
-        updateSubscriptionBox: async (parent, { id, ...updates }) => {
-            return await SubscriptionBox.findByIdAndUpdate(id, updates, { new: true });
-        },
-        deleteSubscriptionBox: async (parent, { id }) => {
-            await SubscriptionBox.findByIdAndDelete(id);
-            return true;
-        },
-        addOrder: async (parent, { subscriptionBoxes }, context) => {
-            if (context.user) {
-              const order = await Order.create({
-                subscriptionBoxes,
-                user: context.user._id,
-              });
-          
-              await User.findByIdAndUpdate(
-                context.user._id,
-                { $push: { orders: order } },
-                { new: true }
-              );
-              
-              const populatedOrder = await Order.findById(order._id)
-              .populate({
-                path: 'subscriptionBoxes',
-                model: 'SubscriptionBox',
-              });                       
-              return populatedOrder;
-            }
-          
-            throw new AuthenticationError('You need to be logged in!');
+    order: async (parent, { _id }, context) => {
+      const user = await User.findById(requireUser(context)._id).populate(populateOrderBoxes);
+      return user.orders.id(_id);
+    },
+
+    reviews: async (parent, { boxId }) => Review.find({ box: boxId }).populate('user'),
+  },
+
+  Mutation: {
+    register: async (parent, { name, email, password }) => {
+      if (await User.findOne({ email })) {
+        throw new Error('An account with that email already exists.');
+      }
+      const user = await User.create({ name, email, password });
+      return { token: signToken(user), user };
+    },
+
+    login: async (parent, { email, password }) => {
+      const user = await User.findOne({ email });
+      if (!user || !(await user.isCorrectPassword(password))) {
+        throw AuthenticationError;
+      }
+      return { token: signToken(user), user };
+    },
+
+    addSubscriptionBox: async (parent, args) => SubscriptionBox.create(args),
+
+    updateSubscriptionBox: async (parent, { id, ...updates }) =>
+      SubscriptionBox.findByIdAndUpdate(id, updates, { new: true }),
+
+    deleteSubscriptionBox: async (parent, { id }) => {
+      await SubscriptionBox.findByIdAndDelete(id);
+      return true;
+    },
+
+    addOrder: async (parent, { subscriptionBoxes }, context) => {
+      const { _id: userId } = requireUser(context);
+      const order = await Order.create({ subscriptionBoxes, user: userId });
+
+      await User.findByIdAndUpdate(userId, { $push: { orders: order } });
+
+      return Order.findById(order._id).populate('subscriptionBoxes');
+    },
+
+    // Orders are stored on the user document, so update the embedded copy
+    // (which the dashboard reads) as well as the Order collection.
+    updateOrderStatus: async (parent, { id, status }, context) => {
+      const { _id: userId } = requireUser(context);
+
+      const user = await User.findOneAndUpdate(
+        { _id: userId, 'orders._id': id },
+        { $set: { 'orders.$.orderStatus': status } },
+        { new: true }
+      );
+      await Order.findByIdAndUpdate(id, { orderStatus: status });
+
+      return user?.orders.id(id) ?? null;
+    },
+
+    addReview: async (parent, { boxId, rating, content }, context) => {
+      const { _id: userId } = requireUser(context);
+      return Review.create({ user: userId, box: boxId, rating, content });
+    },
+
+    checkout: async (parent, { subscriptionBoxes }, context) => {
+      requireUser(context);
+      const origin = new URL(context.headers.referer).origin;
+
+      const line_items = subscriptionBoxes.map((box) => ({
+        price_data: {
+          currency: 'usd',
+          product_data: {
+            name: box.name,
+            description: box.description,
+            images: [`${origin}/images/${box.image}`],
           },
-             
-        updateOrderStatus: async (parent, { id, status }) => {
-            return await Order.findByIdAndUpdate(id, { status }, { new: true });
+          unit_amount: Math.round(box.price * 100),
         },
-        addReview: async (parent, { boxId, rating, content }, context) => {
-            const review = await Review.create({ user: context.user.id, box: boxId, rating, content });
-            return review;
-        },
-        checkout: async (parent, args, context) => {
-            const url = new URL(context.headers.referer).origin;        
-            const order = await Order.create({ 
-            user: context.user._id,
-            subscriptionBoxes: args.subscriptionBoxes.map(({ _id }) => _id),
-        });
-        const line_items = [];
+        quantity: box.purchaseQuantity,
+      }));
 
-        for (const subscriptionBox of args.subscriptionBoxes) {
-            line_items.push({
-                price_data: {
-                    currency: 'usd',
-                    product_data: {
-                        name: subscriptionBox.name,
-                        description: subscriptionBox.description,
-                        images: [`${url}/images/${subscriptionBox.image}`]
-                    },
-                    unit_amount: Math.round(subscriptionBox.price * 100),
-                },
-                quantity: subscriptionBox.purchaseQuantity,
-            });
-        }
+      const session = await getStripe().checkout.sessions.create({
+        payment_method_types: ['card'],
+        line_items,
+        mode: 'payment',
+        success_url: `${origin}/success?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin}/`,
+      });
 
-            const session = await stripe.checkout.sessions.create({
-                payment_method_types: ['card'],
-                line_items,
-                mode: 'payment',
-                success_url: `${url}/success?session_id={CHECKOUT_SESSION_ID}`,
-                cancel_url: `${url}/`,
-            });
-
-            return { session: session.id };
-        },
-    }
+      return { session: session.id, url: session.url };
+    },
+  },
 };
 
 module.exports = resolvers;

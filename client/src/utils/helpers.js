@@ -1,82 +1,69 @@
+const DB_NAME = 'shop-shop';
+const DB_VERSION = 1;
+const STORES = ['SubscriptionBox', 'cart'];
+
+/** Formats a number as US dollars, e.g. 39.99 -> "$39.99". */
+export function formatPrice(value) {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value ?? 0);
+}
+
+/** "monthly" -> "Monthly" */
+export function capitalize(text = '') {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * Small promise wrapper around IndexedDB so the cart and product list
+ * survive page reloads (and work offline).
+ *   idbPromise('cart', 'get')            -> all items
+ *   idbPromise('cart', 'put', item)      -> upsert by _id
+ *   idbPromise('cart', 'delete', item)   -> remove by _id
+ */
 export function idbPromise(storeName, method, object) {
-    return new Promise((resolve, reject) => {
-        const request = window.indexedDB.open('shop-shop', 1);
-        let db, tx, store;
+  return new Promise((resolve, reject) => {
+    const request = window.indexedDB.open(DB_NAME, DB_VERSION);
 
-        request.onupgradeneeded = function (e) {
-            db = e.target.result;
-            
-            if (!db.objectStoreNames.contains('SubscriptionBox')) {
-                console.log("Creating SubscriptionBox store");
-                db.createObjectStore('SubscriptionBox', { keyPath: '_id' });
-            }
-        
-            if (!db.objectStoreNames.contains('cart')) {
-                console.log("Creating cart store");
-                db.createObjectStore('cart', { keyPath: '_id' });
-            }
-        
-            if (!db.objectStoreNames.contains('boxes')) {
-                console.log("Creating boxes store");
-                db.createObjectStore('boxes', { keyPath: '_id' });
-            }
-        };
-        
-        request.onerror = function (e) {
-            console.error('IndexedDB error:', e);
-            reject('There was an error opening the database');
-        };
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      STORES.forEach((name) => {
+        if (!db.objectStoreNames.contains(name)) {
+          db.createObjectStore(name, { keyPath: '_id' });
+        }
+      });
+    };
 
-        request.onsuccess = function (e) {
-            db = e.target.result;
-            if (!db.objectStoreNames.contains(storeName)) {
-                console.error(`Store ${storeName} not found`);
-                reject('Store not found');
-                return;
-            }
-            tx = db.transaction(storeName, 'readwrite');
-            store = tx.objectStore(storeName);
+    request.onerror = () => reject(request.error);
 
-            db.onerror = function (e) {
-                console.error('Database error:', e);
-            };
+    request.onsuccess = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(storeName)) {
+        reject(new Error(`IndexedDB store "${storeName}" not found`));
+        return;
+      }
 
-            switch (method) {
-                case 'put':
-                    if (!object._id) {
-                        console.error("Missing `_id` in object", object);
-                        reject("Missing `_id` in object");
-                    } else {
-                    const putRequest = store.put(object);
-                    putRequest.onsuccess = function () {
-                        resolve(object);
-                    };
-                    }
-                    break;
-                case 'get':
-                    const getRequest = store.getAll();
-                    getRequest.onsuccess = function () {
-                        resolve(getRequest.result);
-                    };
-                    getRequest.onerror = function (e) {
-                        reject('Error getting data: ' + e.target.error);
-                    };
-                    break;
-                case 'delete':
-                    const deleteRequest = store.delete(object._id);
-                    deleteRequest.onsuccess = function () {
-                        resolve(object._id); // Resolve with the ID of the deleted object
-                    };
-                    deleteRequest.onerror = function (e) {
-                        reject('Error deleting data: ' + e.target.error);
-                    };
-                    break;
-            
-            }
+      const tx = db.transaction(storeName, 'readwrite');
+      const store = tx.objectStore(storeName);
+      tx.oncomplete = () => db.close();
 
-            tx.oncomplete = function () {
-                db.close();
-            };
-        };
-    });
+      let op;
+      switch (method) {
+        case 'put':
+          op = store.put(object);
+          op.onsuccess = () => resolve(object);
+          break;
+        case 'get':
+          op = store.getAll();
+          op.onsuccess = () => resolve(op.result);
+          break;
+        case 'delete':
+          op = store.delete(object._id);
+          op.onsuccess = () => resolve(object._id);
+          break;
+        default:
+          reject(new Error(`Unknown IndexedDB method "${method}"`));
+          return;
+      }
+      op.onerror = () => reject(op.error);
+    };
+  });
 }
