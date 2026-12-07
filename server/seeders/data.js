@@ -66,14 +66,14 @@ const orders = [
     {
         userIndex: 0,
         boxIndex: 0,
-        status: 'active',
+        orderStatus: 'active',
         startDate: new Date(),
         endDate: new Date(new Date().setMonth(new Date().getMonth()+1))
     },
     {
         userIndex: 0,
-        boxIndex: 0,
-        status: 'active',
+        boxIndex: 2,
+        orderStatus: 'inactive',
         startDate: new Date(),
         endDate: new Date(new Date().setMonth(new Date().getMonth()+1))
     }

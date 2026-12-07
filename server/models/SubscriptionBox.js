@@ -12,11 +12,11 @@ const subscriptionBoxSchema = new Schema({
     },
     price: {
         type: Number,
-        require: true
+        required: true
     },
     shippingFrequency: {
         type: String,
-        enum: ['weekly', 'monthly', 'quaterly'],
+        enum: ['weekly', 'monthly', 'quarterly'],
         default: 'monthly'
     },
     image: { 

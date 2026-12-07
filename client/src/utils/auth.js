@@ -1,56 +1,44 @@
 import decode from 'jwt-decode';
 
+const TOKEN_KEY = 'id_token';
+
 class AuthService {
-    getProfile() {
-        const token = this.getToken();
-        if (!token) return null;
-        
-        try {
-            return decode(token);
-        } catch (error) {
-            console.error("Failed to decode token:", error);
-            return null;
-        }
-    }    
+  getToken() {
+    return localStorage.getItem(TOKEN_KEY);
+  }
 
-    loggedIn() {
-        const token = this.getToken();
-        return !!token && !this.isTokenExpired(token);
+  getProfile() {
+    const token = this.getToken();
+    if (!token) return null;
+    try {
+      return decode(token);
+    } catch {
+      return null;
     }
+  }
 
-    isTokenExpired(token) {
-        if (!token) return true;
-        
-        try {
-            const decoded = decode(token);
-            return decoded.exp < Date.now() / 1000;
-        } catch (error) {
-            console.error("Failed to decode token:", error);
-            return true;
-        }
+  isTokenExpired(token) {
+    try {
+      return decode(token).exp < Date.now() / 1000;
+    } catch {
+      return true;
     }
-    
+  }
 
+  loggedIn() {
+    const token = this.getToken();
+    return Boolean(token) && !this.isTokenExpired(token);
+  }
 
-    getToken() {
-        return localStorage.getItem('id_token');
-    }
+  login(token) {
+    localStorage.setItem(TOKEN_KEY, token);
+    window.location.assign('/');
+  }
 
-    login(idToken) {
-        if (!idToken) {
-            console.error("Invalid token provided to AuthService.");
-            return;
-        }
-        localStorage.setItem('id_token', idToken);
-        window.location.assign('/');
-    }
-    
-    logout() {
-    localStorage.removeItem('id_token');
-    window.location.reload(); 
-}
-
-    
+  logout() {
+    localStorage.removeItem(TOKEN_KEY);
+    window.location.assign('/');
+  }
 }
 
 export default new AuthService();
